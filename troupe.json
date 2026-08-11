@@ -1,12 +1,12 @@
 {
   "commands": [
     {
-      "command": "go run ./cmd/api",
+      "command": "printf 'api ready\\n'",
       "name": "api",
       "color": "cyan"
     },
     {
-      "command": "go run ./cmd/web",
+      "command": "printf 'web ready\\n'",
       "name": "web",
       "color": "magenta"
     }
