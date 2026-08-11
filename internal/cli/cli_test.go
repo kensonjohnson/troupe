@@ -128,6 +128,54 @@ func TestRunConfigurationFlagsOverrideOnlyWhenSupplied(t *testing.T) {
 	}
 }
 
+func TestRunConfigurationCombinesOutputLifecycleAndCLIOverrides(t *testing.T) {
+	directory := t.TempDir()
+	marker := filepath.Join(directory, "attempted")
+	path := writeConfig(t, `{
+		"commands": [{
+			"command": "if [ -f `+shellQuoteConfig(marker)+` ]; then printf 'recovered\\n'; else : > `+shellQuoteConfig(marker)+`; exit 1; fi",
+			"name": "api",
+			"color": "red"
+		}],
+		"options": {
+			"prefix": "name",
+			"color": "always",
+			"raw": false,
+			"killOnFail": true,
+			"killTimeout": "10ms",
+			"restart": 1
+		}
+	}`)
+	var stdout, stderr bytes.Buffer
+
+	if status := Run([]string{"--config", path, "--color", "never"}, &stdout, &stderr, "test"); status != 0 {
+		t.Fatalf("status = %d, stderr = %q", status, stderr.String())
+	}
+	if got, want := stdout.String(), "[api] recovered\n"; got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+	if got, want := stderr.String(), "[api] command failed; restarting (1/1)\n"; got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+}
+
+func TestRepositoryExampleConfigSmoke(t *testing.T) {
+	path := filepath.Join("..", "..", "troupe.json")
+	var stdout, stderr bytes.Buffer
+
+	if status := Run([]string{"--config", path}, &stdout, &stderr, "test"); status != 0 {
+		t.Fatalf("status = %d, stderr = %q", status, stderr.String())
+	}
+	for _, line := range []string{"[api] api ready\n", "[web] web ready\n"} {
+		if !strings.Contains(stdout.String(), line) {
+			t.Errorf("stdout = %q, want line %q", stdout.String(), line)
+		}
+	}
+	if got := stderr.String(); got != "" {
+		t.Errorf("stderr = %q, want no lifecycle output", got)
+	}
+}
+
 func TestRunConfigurationAppliesLifecycleOptions(t *testing.T) {
 	directory := t.TempDir()
 	marker := filepath.Join(directory, "attempted")
