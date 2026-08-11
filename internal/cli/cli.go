@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/kensonjohnson/troupe/internal/command"
 	"github.com/kensonjohnson/troupe/internal/output"
@@ -22,6 +23,9 @@ Options:
   --prefix index|name|none  Output label style (default: index)
   --color auto|always|never Color output labels (default: auto)
   --raw                     Write command output without prefixes or color
+  --kill-on-fail            Stop remaining commands after a terminal failure
+  --kill-timeout duration   Grace period before forced cleanup (default 5s)
+  --restart count           Retry each failed command up to count times
   --version                 Print version and exit
   --help                    Print this help and exit
 `
@@ -33,6 +37,9 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 	prefix := flags.String("prefix", string(output.PrefixIndex), "output label style")
 	color := flags.String("color", "auto", "output label color mode")
 	raw := flags.Bool("raw", false, "write output without decoration")
+	killOnFail := flags.Bool("kill-on-fail", false, "stop remaining commands after a terminal failure")
+	killTimeout := flags.Duration("kill-timeout", 5*time.Second, "grace period before forced cleanup")
+	restart := flags.Int("restart", 0, "retry each failed command")
 	showVersion := flags.Bool("version", false, "print version")
 	flags.Usage = func() { fmt.Fprint(stderr, usage) }
 
@@ -45,6 +52,14 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 	if *showVersion {
 		fmt.Fprintln(stdout, version)
 		return 0
+	}
+	if *killTimeout < 0 {
+		fmt.Fprintln(stderr, "troupe: --kill-timeout must not be negative")
+		return 2
+	}
+	if *restart < 0 {
+		fmt.Fprintln(stderr, "troupe: --restart must not be negative")
+		return 2
 	}
 
 	outputPrefix := output.Prefix(*prefix)
@@ -72,11 +87,20 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		Color:  colorEnabled && !*raw,
 		Raw:    *raw,
 	})
-	results := runner.Run(commands,
+	outcome := runner.RunWithOptions(commands,
 		func(cmd command.Command, index int) io.WriteCloser { return printer.Writer(cmd, index, false) },
 		func(cmd command.Command, index int) io.WriteCloser { return printer.Writer(cmd, index, true) },
+		runner.Options{
+			KillOnFail:  *killOnFail,
+			KillTimeout: *killTimeout,
+			Restart:     *restart,
+			Lifecycle:   printer.Lifecycle,
+		},
 	)
-	if runner.Succeeded(results) {
+	if outcome.Signal != nil {
+		return runner.SignalExitStatus(outcome.Signal)
+	}
+	if runner.Succeeded(outcome.Results) {
 		return 0
 	}
 	return 1

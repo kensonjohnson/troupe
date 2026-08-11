@@ -49,6 +49,15 @@ func (p *Printer) Writer(cmd command.Command, index int, stderr bool) io.WriteCl
 	return &lineWriter{printer: p, destination: destination, label: p.label(cmd, index)}
 }
 
+// Lifecycle writes an attributed lifecycle message to stderr. Raw mode omits
+// these messages so it remains suitable for piping command output unchanged.
+func (p *Printer) Lifecycle(cmd command.Command, index int, message string) {
+	if p.opts.Raw {
+		return
+	}
+	p.writeDecorated(p.err, p.label(cmd, index), message)
+}
+
 func (p *Printer) label(cmd command.Command, index int) string {
 	if p.opts.Prefix == PrefixName && cmd.Name != "" {
 		return cmd.Name
@@ -88,13 +97,18 @@ func (w *lineWriter) Close() error {
 }
 
 func (p *Printer) write(destination io.Writer, label, line string) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
 	if p.opts.Raw || p.opts.Prefix == PrefixNone {
+		p.mu.Lock()
+		defer p.mu.Unlock()
 		_, err := io.WriteString(destination, line)
 		return err
 	}
+	return p.writeDecorated(destination, label, line)
+}
+
+func (p *Printer) writeDecorated(destination io.Writer, label, line string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 
 	prefix := label
 	if p.opts.Color {
