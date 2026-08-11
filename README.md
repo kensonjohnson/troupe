@@ -36,6 +36,7 @@ troupe "go run ./api" "go run ./web"
 
 ```text
 troupe [options] "<shell-command>"...
+troupe --config troupe.json [options]
 ```
 
 Every positional command starts concurrently. Troupe exits successfully only
@@ -44,6 +45,7 @@ use `--` to delimit commands that begin with `-`.
 
 | Option | Behavior |
 | --- | --- |
+| `--config path` | Run commands and options from a strict JSON configuration file; cannot be combined with positional commands. Explicitly supplied options override values from the file. |
 | `--prefix index` | Label each line with a one-based command index (default). |
 | `--prefix name` | Label named commands by name; direct positional commands are unnamed and fall back to their one-based index. |
 | `--prefix none` | Do not add a label. |
@@ -62,6 +64,30 @@ troupe "printf 'api\\n'" "printf 'web\\n'"
 # [1] api
 # [2] web
 ```
+
+A JSON configuration supplies names and optional per-command label colors:
+
+```json
+{
+  "commands": [
+    {"command": "go run ./cmd/api", "name": "api", "color": "cyan"},
+    {"command": "go run ./cmd/web", "name": "web", "color": "magenta"}
+  ],
+  "options": {
+    "prefix": "name",
+    "color": "auto",
+    "raw": false,
+    "killOnFail": true,
+    "killTimeout": "5s",
+    "restart": 0
+  }
+}
+```
+
+All fields under `options` are optional and otherwise use CLI defaults. Command
+colors are `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, or
+`white`. Unknown fields and invalid values are rejected before any command
+starts. See [`examples/troupe.json`](examples/troupe.json).
 
 Output order is intentionally nondeterministic because commands run
 concurrently, but individual completed lines are serialized. Commands that do

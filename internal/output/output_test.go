@@ -8,6 +8,21 @@ import (
 	"github.com/kensonjohnson/troupe/internal/command"
 )
 
+func TestCommandColorOverridesDefaultLabelColor(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	printer := New(&stdout, &stderr, Options{Prefix: PrefixName, Color: true})
+	writer := printer.Writer(command.Command{Name: "api", Color: "red"}, 0, false)
+	if _, err := io.WriteString(writer, "ready\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := stdout.String(), "[\x1b[31mapi\x1b[0m] ready\n"; got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+}
+
 func TestWriterBuffersFragmentsAndSerializesLines(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	printer := New(&stdout, &stderr, Options{Prefix: PrefixIndex})

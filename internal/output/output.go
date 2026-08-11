@@ -19,6 +19,23 @@ const (
 	PrefixNone  Prefix = "none"
 )
 
+var labelColorCodes = map[string]string{
+	"black":   "30",
+	"red":     "31",
+	"green":   "32",
+	"yellow":  "33",
+	"blue":    "34",
+	"magenta": "35",
+	"cyan":    "36",
+	"white":   "37",
+}
+
+// ValidLabelColor reports whether color can be used for a command label.
+func ValidLabelColor(color string) bool {
+	_, ok := labelColorCodes[color]
+	return ok
+}
+
 // Options controls output decoration.
 type Options struct {
 	Prefix Prefix
@@ -46,7 +63,7 @@ func (p *Printer) Writer(cmd command.Command, index int, stderr bool) io.WriteCl
 	if stderr {
 		destination = p.err
 	}
-	return &lineWriter{printer: p, destination: destination, label: p.label(cmd, index)}
+	return &lineWriter{printer: p, destination: destination, label: p.label(cmd, index), color: cmd.Color}
 }
 
 // Lifecycle writes an attributed lifecycle message to stderr. Raw mode omits
@@ -55,7 +72,7 @@ func (p *Printer) Lifecycle(cmd command.Command, index int, message string) {
 	if p.opts.Raw {
 		return
 	}
-	p.writeDecorated(p.err, p.label(cmd, index), message)
+	p.writeDecorated(p.err, p.label(cmd, index), cmd.Color, message)
 }
 
 func (p *Printer) label(cmd command.Command, index int) string {
@@ -69,6 +86,7 @@ type lineWriter struct {
 	printer     *Printer
 	destination io.Writer
 	label       string
+	color       string
 	buffer      bytes.Buffer
 }
 
@@ -81,7 +99,7 @@ func (w *lineWriter) Write(data []byte) (int, error) {
 			return written, nil
 		}
 		line := string(w.buffer.Next(lineEnd + 1))
-		if err := w.printer.write(w.destination, w.label, line); err != nil {
+		if err := w.printer.write(w.destination, w.label, w.color, line); err != nil {
 			return written, err
 		}
 	}
@@ -93,26 +111,30 @@ func (w *lineWriter) Close() error {
 	}
 	line := w.buffer.String()
 	w.buffer.Reset()
-	return w.printer.write(w.destination, w.label, line)
+	return w.printer.write(w.destination, w.label, w.color, line)
 }
 
-func (p *Printer) write(destination io.Writer, label, line string) error {
+func (p *Printer) write(destination io.Writer, label, color, line string) error {
 	if p.opts.Raw || p.opts.Prefix == PrefixNone {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		_, err := io.WriteString(destination, line)
 		return err
 	}
-	return p.writeDecorated(destination, label, line)
+	return p.writeDecorated(destination, label, color, line)
 }
 
-func (p *Printer) writeDecorated(destination io.Writer, label, line string) error {
+func (p *Printer) writeDecorated(destination io.Writer, label, color, line string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	prefix := label
 	if p.opts.Color {
-		prefix = "\x1b[36m" + prefix + "\x1b[0m"
+		code := labelColorCodes[color]
+		if code == "" {
+			code = labelColorCodes["cyan"]
+		}
+		prefix = "\x1b[" + code + "m" + prefix + "\x1b[0m"
 	}
 	_, err := fmt.Fprintf(destination, "[%s] %s", prefix, line)
 	return err

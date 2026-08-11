@@ -1,0 +1,22 @@
+{
+  "commands": [
+    {
+      "command": "go run ./cmd/api",
+      "name": "api",
+      "color": "cyan"
+    },
+    {
+      "command": "go run ./cmd/web",
+      "name": "web",
+      "color": "magenta"
+    }
+  ],
+  "options": {
+    "prefix": "name",
+    "color": "auto",
+    "raw": false,
+    "killOnFail": true,
+    "killTimeout": "5s",
+    "restart": 0
+  }
+}

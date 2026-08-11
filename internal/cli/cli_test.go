@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +81,114 @@ func TestRunOutputModes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRunConfigurationExecutesNamedColoredCommands(t *testing.T) {
+	path := writeConfig(t, `{
+		"commands": [
+			{"command": "printf 'api\\n'", "name": "api", "color": "red"},
+			{"command": "printf 'web\\n'", "name": "web", "color": "cyan"}
+		],
+		"options": {"prefix": "name", "color": "always", "killTimeout": "10ms"}
+	}`)
+	var stdout, stderr bytes.Buffer
+
+	if status := Run([]string{"--config", path}, &stdout, &stderr, "test"); status != 0 {
+		t.Fatalf("status = %d, stderr = %q", status, stderr.String())
+	}
+	for _, line := range []string{"[\x1b[31mapi\x1b[0m] api\n", "[\x1b[36mweb\x1b[0m] web\n"} {
+		if !strings.Contains(stdout.String(), line) {
+			t.Errorf("stdout = %q, want %q", stdout.String(), line)
+		}
+	}
+}
+
+func TestRunConfigurationFlagsOverrideOnlyWhenSupplied(t *testing.T) {
+	path := writeConfig(t, `{
+		"commands": [{"command": "printf 'api\\n'", "name": "api"}],
+		"options": {"prefix": "name", "color": "always", "raw": true, "restart": 2, "killTimeout": "2s"}
+	}`)
+
+	var stdout, stderr bytes.Buffer
+	if status := Run([]string{"--config", path}, &stdout, &stderr, "test"); status != 0 {
+		t.Fatalf("configured status = %d, stderr = %q", status, stderr.String())
+	}
+	if got, want := stdout.String(), "api\n"; got != want {
+		t.Errorf("configured stdout = %q, want raw output %q", got, want)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	args := []string{"--config", path, "--raw=false", "--color", "never", "--restart", "0", "--kill-timeout", "0s"}
+	if status := Run(args, &stdout, &stderr, "test"); status != 0 {
+		t.Fatalf("overridden status = %d, stderr = %q", status, stderr.String())
+	}
+	if got, want := stdout.String(), "[api] api\n"; got != want {
+		t.Errorf("overridden stdout = %q, want %q", got, want)
+	}
+}
+
+func TestRunConfigurationAppliesLifecycleOptions(t *testing.T) {
+	directory := t.TempDir()
+	marker := filepath.Join(directory, "attempted")
+	path := writeConfig(t, `{
+		"commands": [{
+			"command": "if [ -f `+shellQuoteConfig(marker)+` ]; then printf 'recovered\\n'; else : > `+shellQuoteConfig(marker)+`; exit 1; fi",
+			"name": "api"
+		}],
+		"options": {"prefix": "name", "restart": 1}
+	}`)
+	var stdout, stderr bytes.Buffer
+
+	if status := Run([]string{"--config", path}, &stdout, &stderr, "test"); status != 0 {
+		t.Fatalf("status = %d, stderr = %q", status, stderr.String())
+	}
+	if got, want := stdout.String(), "[api] recovered\n"; got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+	if got, want := stderr.String(), "[api] command failed; restarting (1/1)\n"; got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+}
+
+func TestRunConfigurationUsageErrorsDoNotStartCommands(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "started")
+	path := writeConfig(t, `{
+		"commands": [{"command": ": > `+shellQuoteConfig(marker)+`"}],
+		"options": {"color": "rainbow"}
+	}`)
+	var stdout, stderr bytes.Buffer
+	if status := Run([]string{"--config", path}, &stdout, &stderr, "test"); status != 2 {
+		t.Fatalf("status = %d, want 2", status)
+	}
+	if !strings.Contains(stderr.String(), "options.color") {
+		t.Errorf("stderr = %q, want configuration error", stderr.String())
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Errorf("invalid configuration started command; marker error = %v", err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if status := Run([]string{"--config", path, "printf unexpected"}, &stdout, &stderr, "test"); status != 2 {
+		t.Errorf("mixed config status = %d, want 2", status)
+	}
+	if !strings.Contains(stderr.String(), "cannot be combined") {
+		t.Errorf("stderr = %q, want mixed-input error", stderr.String())
+	}
+}
+
+func writeConfig(t *testing.T, contents string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "troupe.json")
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func shellQuoteConfig(value string) string {
+	return strings.ReplaceAll(value, "\\", "\\\\")
 }
 
 func TestNamePrefixUsesNameAndFallsBackToIndex(t *testing.T) {
